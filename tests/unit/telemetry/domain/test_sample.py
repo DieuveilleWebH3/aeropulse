@@ -223,3 +223,22 @@ def test_uuid_constructor_inputs_are_required() -> None:
             unit="rpm",
             observed_at=datetime(2026, 11, 22, tzinfo=UTC),
         )
+
+
+@pytest.mark.parametrize(
+    "observed_at",
+    [
+        datetime.min.replace(tzinfo=timezone(timedelta(hours=1))),
+        datetime.max.replace(tzinfo=timezone(timedelta(hours=-1))),
+    ],
+)
+def test_timestamp_outside_representable_utc_range_is_rejected(observed_at: datetime) -> None:
+    with pytest.raises(InvalidTelemetryTimestamp, match="UTC"):
+        TelemetrySample(
+            id=SAMPLE_ID,
+            equipment_id=EQUIPMENT_ID,
+            metric="rpm",
+            value=1.0,
+            unit="rpm",
+            observed_at=observed_at,
+        )

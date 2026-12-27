@@ -75,7 +75,10 @@ def _utc_timestamp(value: datetime) -> datetime:
         raise InvalidTelemetryTimestamp("telemetry observed_at must be a datetime")
     if value.tzinfo is None or value.utcoffset() is None:
         raise InvalidTelemetryTimestamp("telemetry observed_at must be timezone-aware")
-    return value.astimezone(UTC)
+    try:
+        return value.astimezone(UTC)
+    except OverflowError as exc:
+        raise InvalidTelemetryTimestamp("telemetry observed_at is outside the UTC range") from exc
 
 
 @dataclass(frozen=True, slots=True)
