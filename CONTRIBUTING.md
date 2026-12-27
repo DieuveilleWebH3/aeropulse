@@ -27,6 +27,10 @@ PostgreSQL 18
 Redis 8
 ```
 
+Create a local `.env` from `.env.example` if one does not already exist.
+Use `Copy-Item .env.example .env` in PowerShell or `cp .env.example .env` in Bash.
+Keep local credentials private. Use a disposable database for testing.
+
 Bootstrap:
 
 ```bash
@@ -45,7 +49,7 @@ uv run --locked --group migration alembic check
 
 ## Branching
 
-Create a focused branch from the latest `main`.
+For Sprint 2, branch from the latest `dev` and target `dev` in the PR. Releases use `main`.
 
 Examples:
 
@@ -100,17 +104,8 @@ Use deterministic, explicitly named constraints and indexes.
 
 ## Testing and quality gates
 
-Every contribution must pass:
-
-```bash
-uv run --locked ruff check .
-uv run --locked ruff format --check .
-uv run --locked mypy
-uv run --locked pytest
-uv lock --check
-```
-
-When PostgreSQL/Redis integration tests are required:
+Enable PostgreSQL and Redis tests before running the full suite or pushing.
+The pre-push hook inherits the environment of the process that invokes Git.
 
 PowerShell:
 
@@ -124,7 +119,15 @@ Bash:
 export AEROPULSE_RUN_EXTERNAL_SERVICE_TESTS=1
 ```
 
-Then rerun `pytest`.
+Every contribution must pass:
+
+```bash
+uv run --locked ruff check .
+uv run --locked ruff format --check .
+uv run --locked mypy
+uv run --locked pytest
+uv lock --check
+```
 
 For complete user-visible workflows, run the registered E2E suite explicitly:
 
