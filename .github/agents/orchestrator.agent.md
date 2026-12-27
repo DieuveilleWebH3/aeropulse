@@ -62,6 +62,9 @@ After implementation, delegate independently:
 - **Security & Quality Reviewer** — perform read-first security, reliability, concurrency,
   data-integrity, and architecture review.
 
+If a reviewer cannot be invoked, report the missing review explicitly and request a
+manual pass. Include the actual reviewer names and findings in the handoff.
+
 These reviews may run independently once implementation is available.
 
 If a reviewer reports BLOCKER or HIGH findings, stop completion and surface them. Do not
