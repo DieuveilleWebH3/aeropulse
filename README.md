@@ -6,7 +6,7 @@ AeroPulse is a production-oriented aircraft Prognostics and Health Management (P
 
 > AeroPulse uses public or synthetic data and does not claim certified airworthiness or maintenance-decision authority.
 
-> Current status: **Sprint 1 complete — Fleet & Asset Management**
+> Current status: **Sprint 2 in progress — Telemetry Ingestion Foundation**
 
 
 ## Project governance
@@ -17,9 +17,17 @@ AeroPulse is a production-oriented aircraft Prognostics and Health Management (P
 - [MIT license](LICENSE)
 - [GitHub repository profile](docs/github/repository-profile.md)
 
-## Current bootstrap
+## Current capabilities
 
-The engineering foundation is complete and AeroPulse has entered its first business sprint. The current implementation includes FastAPI, PostgreSQL, Redis, dynamic liveness/readiness, and the first Fleet domain capability: aircraft registration.
+Fleet provides aircraft registration, retirement, equipment registration and read APIs.
+[Sprint 2](docs/planning/sprint-2-telemetry-ingestion.md) has introduced the
+[immutable sample model](docs/specs/S2-001-telemetry-sample-domain.md).
+Telemetry persistence and HTTP ingestion remain planned.
+
+For a source-only snapshot, commit reviewed changes first and run
+`git archive --format=zip --prefix=aeropulse/ --output=../aeropulse-source.zip HEAD`.
+Review the tracked file list before sharing. Zipping the working directory includes
+ignored files such as local credentials, Git history and virtual environments.
 
 ## Current business capability
 
@@ -89,7 +97,7 @@ S1-007 exposes Equipment registration, retrieval, and per-aircraft listing throu
 
 ```bash
 uv python install 3.14.10
-uv lock
+uv lock --check
 uv sync --locked
 ```
 
@@ -419,14 +427,32 @@ See [Sprint 1 Fleet integration & E2E validation](docs/architecture/sprint-1-fle
 
 ### Quality checks
 
+The full coverage gate and pre-push hook need the live services. Use a disposable
+database because integration tests create and delete rows. Start the dependencies,
+apply migrations and enable live tests in the same terminal used for Git.
+
+PowerShell
+
+```powershell
+$env:AEROPULSE_RUN_EXTERNAL_SERVICE_TESTS = "1"
+uv run --locked pytest
+```
+
+Bash
+
 ```bash
 uv run --locked ruff check .
 uv run --locked ruff format --check .
 uv run --locked mypy
+export AEROPULSE_RUN_EXTERNAL_SERVICE_TESTS=1
 uv run --locked pytest
 ```
 
-With PostgreSQL and Redis available, the focused Sprint 1 acceptance gate is:
+For a service-free development loop, run
+`uv run --locked pytest -m "not external_services" --no-cov`.
+This subset cannot establish full-suite coverage.
+
+With live tests enabled, run the focused Sprint 1 acceptance gate.
 
 ```bash
 uv run --locked pytest -m e2e --no-cov
