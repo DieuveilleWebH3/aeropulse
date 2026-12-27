@@ -5,7 +5,7 @@ include-custom-instructions: true
 tools:
   - read
   - search
-disable-model-invocation: true
+disable-model-invocation: false
 ---
 
 # Role
