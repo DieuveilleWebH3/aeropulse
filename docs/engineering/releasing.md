@@ -109,11 +109,18 @@ Inspect the generated `dist/` directory before attaching anything to a release.
 PowerShell checksum file:
 
 ```powershell
-Get-FileHash dist\* -Algorithm SHA256 |
+$artifacts = @(Get-ChildItem -Path dist -File | Where-Object {
+    $_.Name -match '^aeropulse-.*\.(whl|tar\.gz)$'
+})
+if (@($artifacts | Where-Object Name -Like '*.whl').Count -ne 1 -or
+    @($artifacts | Where-Object Name -Like '*.tar.gz').Count -ne 1) {
+    throw "Use a clean output directory with exactly one wheel and one source archive."
+}
+$artifacts | Sort-Object Name | Get-FileHash -Algorithm SHA256 |
     ForEach-Object {
         "$($_.Hash.ToLower())  $(Split-Path $_.Path -Leaf)"
     } |
-    Set-Content dist\SHA256SUMS.txt
+    Set-Content -Encoding ascii dist\SHA256SUMS.txt
 ```
 
 ## GitHub release
