@@ -51,3 +51,4 @@ ADR-002-short-decision-title.md
 |---|---|---|
 | [ADR-001](ADR-001-spec-driven-development.md) | Accepted | Adopt spec-driven development for scoped feature delivery |
 | [ADR-002](ADR-002-telemetry-bounded-context.md) | Accepted | Model Telemetry as a separate bounded context inside the modular monolith |
+| [ADR-003](ADR-003-telemetry-idempotency.md) | Proposed | Store immutable telemetry in PostgreSQL by sample UUID |

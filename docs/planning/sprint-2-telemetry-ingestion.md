@@ -53,6 +53,8 @@ No persistence/API/dependency changes.
 
 ### S2-002 — Telemetry Persistence & Idempotent Storage
 
+Reviewing the [draft spec](../specs/S2-002-telemetry-persistence.md) and [proposed ADR-003](../adr/ADR-003-telemetry-idempotency.md) before implementation.
+
 Persist validated samples and define duplicate/retry semantics.
 
 Before implementation, decide/document any significant persistence/idempotency strategy with
