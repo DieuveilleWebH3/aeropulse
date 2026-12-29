@@ -6,7 +6,6 @@ from sqlalchemy import (
     DateTime,
     ForeignKeyConstraint,
     Index,
-    MetaData,
     PrimaryKeyConstraint,
     String,
     Table,
@@ -14,6 +13,8 @@ from sqlalchemy import (
     Uuid,
 )
 from sqlalchemy.schema import conv
+
+from aeropulse.platform.database import metadata as metadata
 
 AIRCRAFT_REGISTRATION_UNIQUE_CONSTRAINT = "uq_aircraft_registration"
 AIRCRAFT_STATUS_CHECK_CONSTRAINT = "ck_aircraft_status"
@@ -23,16 +24,6 @@ EQUIPMENT_IDENTITY_UNIQUE_CONSTRAINT = "uq_equipment_part_number_serial_number"
 EQUIPMENT_REQUIRED_VALUES_CHECK_CONSTRAINT = "ck_equipment_required_values"
 EQUIPMENT_AIRCRAFT_FOREIGN_KEY = "fk_equipment_aircraft_id_aircraft"
 EQUIPMENT_AIRCRAFT_LIST_INDEX = "ix_equipment_aircraft_created_at_id"
-
-metadata = MetaData(
-    naming_convention={
-        "ix": "ix_%(column_0_label)s",
-        "uq": "uq_%(table_name)s_%(column_0_name)s",
-        "ck": "ck_%(table_name)s_%(constraint_name)s",
-        "fk": "fk_%(table_name)s_%(column_0_name)s_%(referred_table_name)s",
-        "pk": "pk_%(table_name)s",
-    }
-)
 
 aircraft_table = Table(
     "aircraft",

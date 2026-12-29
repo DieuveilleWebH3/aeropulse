@@ -6,10 +6,13 @@ from alembic import context
 from sqlalchemy import Connection, pool
 from sqlalchemy.ext.asyncio import create_async_engine
 
-from aeropulse.fleet.infrastructure.persistence.schema import metadata
+from aeropulse.fleet.infrastructure.persistence import schema as fleet_schema
 from aeropulse.settings import load_settings
+from aeropulse.telemetry.infrastructure.persistence import schema as telemetry_schema
 
-target_metadata = metadata
+target_metadata = fleet_schema.metadata
+if telemetry_schema.telemetry_sample_table.metadata is not target_metadata:
+    raise RuntimeError("Alembic requires both contexts in the shared registry")
 
 
 def database_url() -> str:

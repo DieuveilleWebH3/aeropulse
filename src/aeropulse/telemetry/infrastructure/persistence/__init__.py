@@ -1,0 +1,1 @@
+"""PostgreSQL telemetry storage."""
