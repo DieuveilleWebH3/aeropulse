@@ -1,9 +1,9 @@
 # S2-002 — Telemetry Persistence & Idempotent Storage
 
-- Status: Draft
+- Status: Approved
 - Sprint: 2 — Telemetry Ingestion Foundation
 - Depends on: [S2-001](S2-001-telemetry-sample-domain.md)
-- Decisions: [ADR-001](../adr/ADR-001-spec-driven-development.md), [ADR-002](../adr/ADR-002-telemetry-bounded-context.md), [proposed ADR-003](../adr/ADR-003-telemetry-idempotency.md)
+- Decisions: [ADR-001](../adr/ADR-001-spec-driven-development.md), [ADR-002](../adr/ADR-002-telemetry-bounded-context.md), [ADR-003](../adr/ADR-003-telemetry-idempotency.md)
 
 ## Story and scope
 
@@ -14,7 +14,9 @@ Deliver one persistence port, a PostgreSQL adapter, Alembic metadata integration
 forward migration after 20261101_0005 and PostgreSQL integration tests. Accept one
 validated TelemetrySample per call. Leave the existing Fleet tables and public API unchanged.
 
-## Proposed contract
+## Storage contract
+
+Producers must retain the original globally unique sample UUID across retries and restarts.
 
 | Input relative to committed storage | Observable outcome | Persistent effect after commit |
 |---|---|---|
@@ -73,7 +75,7 @@ S2-004 owns HTTP semantics. S2-005 owns bounded reads and query-driven indexing.
 Exclude retries inside the repository, batch writes, retention, updates, corrections,
 sensor ranges, freshness rules, lifecycle policy, caching, brokers and new dependencies.
 
-## Validation after approval
+## Validation
 
 Start isolated PostgreSQL and Redis. Enable the external test flag as described in
 [CONTRIBUTING](../../CONTRIBUTING.md). Use the same session for all commands.
@@ -94,14 +96,7 @@ uv run --locked pytest
 Record actual results per AC in the PR. A skipped database test provides no evidence.
 Keep the full-suite 90% gate. Require independent test and security review.
 
-## Open questions for the maintainer
+## Open questions
 
-1. Can producers guarantee stable, globally unique IDs across retries and restarts?
-   Proposed answer is yes. Different IDs represent separate measurements.
-2. Should an existing ID with different canonical fields always conflict, even across
-   equipment? Proposed answer is yes, with no disclosure of the original fields.
-3. Is restricting physical Equipment deletion while samples exist acceptable?
-   Proposed answer is yes. Equipment lookup remains in S2-003.
-
-Resolve these questions, record the decision in ADR-003 and update both statuses
-before handing this story to the implementation agent.
+None. The maintainer approved the global producer ID, conflict policy and restrictive
+Equipment foreign key on 2026-12-27.

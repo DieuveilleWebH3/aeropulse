@@ -1,15 +1,15 @@
 # ADR-003 — Store immutable telemetry in PostgreSQL by sample UUID
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-27
 - Reviewers: AeroPulse maintainers
 - Related: [ADR-001](ADR-001-spec-driven-development.md), [ADR-002](ADR-002-telemetry-bounded-context.md), [S2-002](../specs/S2-002-telemetry-persistence.md)
 
-## Decision requested
+## Producer contract
 
-Can each producer generate a globally unique measurement UUID once and reuse it across
-retries, including after a restart? If yes, adopt this key and the conflict policy below.
-If an upstream system only guarantees uniqueness per device, revisit the key before approval.
+The producer generates a globally unique UUID once per measurement and retains it
+across retries and restarts. A changed canonical payload under that ID conflicts.
+Equipment deletion is restricted while any sample references it.
 
 ## Context and drivers
 
@@ -22,7 +22,7 @@ S2-001 already supplies an immutable, canonical sample. Fleet owns equipment ide
 PostgreSQL, async SQLAlchemy and Alembic already operate in the monolith. There is no
 current throughput or retention evidence that justifies a second datastore.
 
-## Proposed decision
+## Decision
 
 Use a Telemetry-owned PostgreSQL table with the sample UUID as its sole unique key.
 Use the same database transaction for storage and conflict resolution. Compare all
