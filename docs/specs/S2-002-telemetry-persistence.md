@@ -1,6 +1,6 @@
 # S2-002 — Telemetry Persistence & Idempotent Storage
 
-- Status: Approved
+- Status: Implemented
 - Sprint: 2 — Telemetry Ingestion Foundation
 - Depends on: [S2-001](S2-001-telemetry-sample-domain.md)
 - Decisions: [ADR-001](../adr/ADR-001-spec-driven-development.md), [ADR-002](../adr/ADR-002-telemetry-bounded-context.md), [ADR-003](../adr/ADR-003-telemetry-idempotency.md)

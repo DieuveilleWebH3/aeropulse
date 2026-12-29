@@ -166,7 +166,9 @@ async def test_exact_equipment_fk_maps_without_disclosure(depth: int) -> None:
 
 
 @pytest.mark.anyio
-@pytest.mark.parametrize("case", ["split", "implicit", "cycle", "wrong_code", "wrong_key"])
+@pytest.mark.parametrize(
+    "case", ["split", "implicit", "cycle", "wrong_code", "wrong_key", "deeper_code", "deeper_key"]
+)
 async def test_ambiguous_driver_errors_are_preserved(case: str) -> None:
     original = DriverError("23503", None)
     match = DriverError("23503", EQUIPMENT_FK)
@@ -176,6 +178,13 @@ async def test_ambiguous_driver_errors_are_preserved(case: str) -> None:
         original.__context__ = match
     elif case == "cycle":
         original.__cause__ = original
+    elif case in ("deeper_code", "deeper_key"):
+        original = match
+        original.__cause__ = (
+            DriverError("23505", EQUIPMENT_FK)
+            if case == "deeper_code"
+            else DriverError("23503", "another_fk")
+        )
     else:
         original = (
             DriverError("23505", None)

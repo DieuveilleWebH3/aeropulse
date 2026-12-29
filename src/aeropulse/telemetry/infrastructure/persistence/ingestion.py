@@ -27,7 +27,8 @@ class IngestionStorage:
 
 
 def _is_equipment_reference_failure(error: BaseException | None) -> bool:
-    """Require both identifiers on one error along the explicit driver cause chain."""
+    """Require one exact match and no conflicting identifiers in the explicit cause chain."""
+    matched = False
     seen: set[int] = set()
     while error is not None and id(error) not in seen:
         seen.add(id(error))
@@ -37,6 +38,6 @@ def _is_equipment_reference_failure(error: BaseException | None) -> bool:
         if code not in (None, "23503") or constraint not in (None, EQUIPMENT_FK):
             return False
         if code == "23503" and constraint == EQUIPMENT_FK:
-            return True
+            matched = True
         error = error.__cause__
-    return False
+    return matched
