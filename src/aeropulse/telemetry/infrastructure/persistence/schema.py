@@ -5,6 +5,8 @@ from sqlalchemy.schema import conv
 
 from aeropulse.platform.database import metadata
 
+EQUIPMENT_FK = "fk_telemetry_sample_equipment_id_equipment"
+
 telemetry_sample_table = sa.Table(
     "telemetry_sample",
     metadata,
@@ -19,7 +21,7 @@ telemetry_sample_table = sa.Table(
         ["equipment_id"],
         ["equipment.id"],
         ondelete="RESTRICT",
-        name=conv("fk_telemetry_sample_equipment_id_equipment"),
+        name=conv(EQUIPMENT_FK),
     ),
     sa.CheckConstraint(
         """metric COLLATE "C" ~ '^[a-z][a-z0-9_]*$'""",

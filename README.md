@@ -22,7 +22,10 @@ AeroPulse is a production-oriented aircraft Prognostics and Health Management (P
 Fleet provides aircraft registration, retirement, equipment registration and read APIs.
 [Sprint 2](docs/planning/sprint-2-telemetry-ingestion.md) has introduced the
 [immutable sample model](docs/specs/S2-001-telemetry-sample-domain.md).
-Telemetry persistence and HTTP ingestion remain planned.
+The [storage adapter](docs/specs/S2-002-telemetry-persistence.md) deduplicates by producer UUID.
+The [ingestion use case](docs/specs/S2-003-telemetry-ingestion.md) checks Equipment existence
+in the caller's transaction. Aircraft retirement imposes no observation-time cutoff.
+HTTP ingestion is planned for S2-004.
 
 For a source-only snapshot, commit reviewed changes first and run
 `git archive --format=zip --prefix=aeropulse/ --output=../aeropulse-source.zip HEAD`.
