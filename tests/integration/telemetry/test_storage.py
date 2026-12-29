@@ -198,7 +198,7 @@ async def test_reference_failure_rollback_and_restricted_deletion(fleet: Fleet) 
             await writer.execute(
                 delete(equipment_table).where(equipment_table.c.id == sample.equipment_id)
             )
-    assert getattr(error.value.orig, "sqlstate", None) == "23503"
+    assert getattr(error.value.orig, "sqlstate", None) == "23001"
     assert await fleet.rows() == [asdict(sample)]
 
 
