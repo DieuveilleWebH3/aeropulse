@@ -70,6 +70,8 @@ Expected concerns:
 
 ### S2-003 — Telemetry Ingestion Application Use Case
 
+See the [specification](../specs/S2-003-telemetry-ingestion.md) and [Copilot task](S2-003-copilot-task.md).
+
 Introduce the application command/handler and transaction semantics around Equipment validation
 and telemetry persistence.
 
