@@ -14,6 +14,7 @@ from sqlalchemy.exc import IntegrityError
 import aeropulse.telemetry
 from aeropulse.telemetry.application.ingest import (
     EquipmentNotFound,
+    EquipmentReferenceUnavailable,
     IngestTelemetryCommand,
     IngestTelemetryHandler,
 )
@@ -126,6 +127,62 @@ async def test_unrelated_integrity_errors_propagate(
 
     original = Exception(f"23503 {EQUIPMENT_FK}")
     original.__cause__ = NativeError()
+    failure = IntegrityError(None, None, original)
+    storage = AsyncMock()
+    storage.store.side_effect = failure
+    sample = TelemetrySample(
+        COMMAND.sample_id, COMMAND.equipment_id, "rpm", 42.5, "rpm", COMMAND.observed_at
+    )
+    with pytest.raises(IntegrityError) as raised:
+        await IngestionStorage(storage).store(sample)
+    assert raised.value is failure
+
+
+class DriverError(Exception):
+    def __init__(self, code: str | None, constraint: str | None) -> None:
+        super().__init__("private driver details")
+        self.sqlstate = code
+        self.constraint_name = constraint
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("depth", [0, 1, 2], ids=["direct", "cause", "nested"])
+async def test_exact_equipment_fk_maps_without_disclosure(depth: int) -> None:
+    original: Exception = DriverError("23503", EQUIPMENT_FK)
+    for _ in range(depth):
+        wrapper = DriverError("23503", None)
+        wrapper.__cause__ = original
+        original = wrapper
+    storage = AsyncMock()
+    storage.store.side_effect = IntegrityError(None, None, original)
+    sample = TelemetrySample(
+        COMMAND.sample_id, COMMAND.equipment_id, "rpm", 42.5, "rpm", COMMAND.observed_at
+    )
+    with pytest.raises(EquipmentReferenceUnavailable) as raised:
+        await IngestionStorage(storage).store(sample)
+    assert str(raised.value) == "Equipment reference lost during ingestion"
+    assert raised.value.__suppress_context__
+    storage.store.assert_awaited_once_with(sample)
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("case", ["split", "implicit", "cycle", "wrong_code", "wrong_key"])
+async def test_ambiguous_driver_errors_are_preserved(case: str) -> None:
+    original = DriverError("23503", None)
+    match = DriverError("23503", EQUIPMENT_FK)
+    if case == "split":
+        original.__cause__ = DriverError(None, EQUIPMENT_FK)
+    elif case == "implicit":
+        original.__context__ = match
+    elif case == "cycle":
+        original.__cause__ = original
+    else:
+        original = (
+            DriverError("23505", None)
+            if case == "wrong_code"
+            else DriverError("23503", "another_fk")
+        )
+        original.__cause__ = match
     failure = IntegrityError(None, None, original)
     storage = AsyncMock()
     storage.store.side_effect = failure

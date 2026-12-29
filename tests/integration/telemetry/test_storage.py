@@ -306,7 +306,13 @@ async def test_commit_rejection_rolls_back_provisional_insert(fleet: Fleet) -> N
         assert getattr(error.value.orig, "sqlstate", None) == "23505"
         await writer.rollback()
 
-    assert await fleet.rows() == []
+        assert await fleet.rows() == []
+        # The same session must accept the original ID in a fresh transaction.
+        async with writer.begin():
+            retry = await build_ingestion_handler(writer).handle(command(fleet.sample))
+            assert retry == StorageOutcome.INSERTED
+
+    assert await fleet.rows() == [asdict(fleet.sample)]
 
 
 async def test_ingestion_shares_caller_session_and_rollback(fleet: Fleet) -> None:

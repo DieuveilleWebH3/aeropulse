@@ -19,13 +19,24 @@ class IngestionStorage:
         try:
             return await self._repository.store(sample)
         except IntegrityError as exc:
-            # SQLAlchemy's asyncpg adapter chains the native PostgreSQL error.
-            native = getattr(exc.orig, "__cause__", None)
-            if (
-                getattr(native, "sqlstate", None) == "23503"
-                and getattr(native, "constraint_name", None) == EQUIPMENT_FK
-            ):
+            if _is_equipment_reference_failure(exc.orig):
                 raise EquipmentReferenceUnavailable(
                     "Equipment reference lost during ingestion"
                 ) from None
             raise
+
+
+def _is_equipment_reference_failure(error: BaseException | None) -> bool:
+    """Require both identifiers on one error along the explicit driver cause chain."""
+    seen: set[int] = set()
+    while error is not None and id(error) not in seen:
+        seen.add(id(error))
+        code = getattr(error, "sqlstate", None)
+        constraint = getattr(error, "constraint_name", None)
+        # A wrapper may omit metadata. Never override contradictory identifiers.
+        if code not in (None, "23503") or constraint not in (None, EQUIPMENT_FK):
+            return False
+        if code == "23503" and constraint == EQUIPMENT_FK:
+            return True
+        error = error.__cause__
+    return False
