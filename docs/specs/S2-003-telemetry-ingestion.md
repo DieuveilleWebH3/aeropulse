@@ -1,6 +1,6 @@
 # S2-003 — Telemetry ingestion application use case
 
-- Status: Draft
+- Status: Implemented
 - Sprint: 2
 - Depends on [sample validation](S2-001-telemetry-sample-domain.md) and [storage](S2-002-telemetry-persistence.md)
 - Decisions: [ADR-001](../adr/ADR-001-spec-driven-development.md), [ADR-002](../adr/ADR-002-telemetry-bounded-context.md), [ADR-003](../adr/ADR-003-telemetry-idempotency.md)
@@ -10,7 +10,7 @@
 As a telemetry producer, I want one validated reading associated with existing Equipment
 so that retries preserve the original measurement and unknown references cannot create history.
 
-## Scope and proposed contract
+## Scope and contract
 
 One command carries a producer sample UUID, Equipment UUID, metric, value, unit and
 observation time. The handler returns the existing StorageOutcome or raises a typed
@@ -28,7 +28,7 @@ failure. The following steps define precedence. Stop at the first failure.
    EquipmentReferenceUnavailable failure. All unrelated storage failures propagate
    to the caller for rollback. Never return an outcome on failure.
 
-### Equipment lifecycle proposed for maintainer approval
+### Equipment lifecycle — Option A
 
 For S2-003, eligibility depends solely on the existence of the referenced Equipment.
 Aircraft retirement leaves the Equipment reference valid. Accept readings observed
@@ -119,7 +119,4 @@ uv run --locked pytest
 
 ## Open questions
 
-The proposed lifecycle rule and the rest of this draft require maintainer approval.
-Confirm that an existing Equipment reference is sufficient even for observations
-made after retirement. If a cutoff is required, define its equality boundary and
-the treatment of replays before approval. Keep this spec Draft until resolved.
+None. The maintainer approved Option A and the revised transaction, concurrency and error contracts.

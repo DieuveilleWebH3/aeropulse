@@ -9,18 +9,29 @@ from datetime import UTC, datetime, timedelta, timezone
 from uuid import UUID, uuid4
 
 import pytest
-from sqlalchemy import delete, insert, select, text
+from sqlalchemy import delete, insert, select, text, update
 from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
+from aeropulse.fleet.infrastructure.persistence.equipment_repository import (
+    SqlAlchemyEquipmentRepository,
+)
 from aeropulse.fleet.infrastructure.persistence.schema import aircraft_table, equipment_table
+from aeropulse.ingestion import build_ingestion_handler
 from aeropulse.settings import load_settings
+from aeropulse.telemetry.application.ingest import (
+    EquipmentNotFound,
+    EquipmentReferenceUnavailable,
+    IngestTelemetryCommand,
+    IngestTelemetryHandler,
+)
 from aeropulse.telemetry.domain.repositories import (
     SampleIdentityConflict,
     StorageOutcome,
     TelemetrySampleRepository,
 )
 from aeropulse.telemetry.domain.sample import TelemetrySample
+from aeropulse.telemetry.infrastructure.persistence.ingestion import IngestionStorage
 from aeropulse.telemetry.infrastructure.persistence.repository import (
     SqlAlchemyTelemetrySampleRepository,
 )
@@ -121,8 +132,9 @@ async def test_exact_round_trip_replay_and_visibility(fleet: Fleet) -> None:
     assert await fleet.rows() == [asdict(sample)]
 
 
+@pytest.mark.parametrize("via_handler", [False, True], ids=["repository", "ingestion"])
 @pytest.mark.parametrize("field", ["equipment_id", "metric", "value", "unit", "observed_at"])
-async def test_changed_payload_conflicts(fleet: Fleet, field: str) -> None:
+async def test_changed_payload_conflicts(fleet: Fleet, field: str, via_handler: bool) -> None:
     sample = fleet.sample
     changed = {
         "equipment_id": replace(sample, equipment_id=fleet.second_id),
@@ -135,7 +147,10 @@ async def test_changed_payload_conflicts(fleet: Fleet, field: str) -> None:
         await repository(writer).store(sample)
     with pytest.raises(SampleIdentityConflict) as error:
         async with fleet.sessions.begin() as retry:
-            await repository(retry).store(changed)
+            if via_handler:
+                await build_ingestion_handler(retry).handle(command(changed))
+            else:
+                await repository(retry).store(changed)
     for value in asdict(sample).values():
         assert str(value) not in str(error.value)
     assert await fleet.rows() == [asdict(sample)]
@@ -241,3 +256,183 @@ async def test_named_constraints(fleet: Fleet) -> None:
         "ck_telemetry_sample_unit",
         "ck_telemetry_sample_observed_at",
     } <= constraints.keys()
+
+
+def command(sample: TelemetrySample) -> IngestTelemetryCommand:
+    return IngestTelemetryCommand(
+        sample.id, sample.equipment_id, sample.metric, sample.value, sample.unit, sample.observed_at
+    )
+
+
+async def test_ingestion_replay_and_missing_precedence(fleet: Fleet) -> None:
+    sample = fleet.sample
+    request = command(sample)
+    async with fleet.sessions.begin() as writer:
+        assert await build_ingestion_handler(writer).handle(request) == StorageOutcome.INSERTED
+        assert await fleet.rows() == []
+    assert await fleet.rows() == [asdict(sample)]
+    retry = replace(
+        request,
+        metric=" OIL_TEMPERATURE ",
+        unit=" °C ",
+        observed_at=sample.observed_at.astimezone(timezone(timedelta(hours=3))),
+    )
+    async with fleet.sessions.begin() as writer:
+        assert await build_ingestion_handler(writer).handle(retry) == StorageOutcome.REPLAYED
+    with pytest.raises(EquipmentNotFound):
+        async with fleet.sessions.begin() as writer:
+            await build_ingestion_handler(writer).handle(replace(request, equipment_id=uuid4()))
+    assert await fleet.rows() == [asdict(sample)]
+    async with fleet.sessions() as reader:
+        assert await SqlAlchemyEquipmentRepository(reader).exists(sample.equipment_id)
+
+
+async def test_commit_rejection_rolls_back_provisional_insert(fleet: Fleet) -> None:
+    # A transaction-local constraint forces a real failure at commit without
+    # changing production tables or relying on a connection timeout.
+    async with fleet.sessions() as writer:
+        await writer.execute(
+            text(
+                "CREATE TEMP TABLE commit_probe ("
+                "id integer UNIQUE DEFERRABLE INITIALLY DEFERRED"
+                ") ON COMMIT DROP"
+            )
+        )
+        outcome = await build_ingestion_handler(writer).handle(command(fleet.sample))
+        assert outcome == StorageOutcome.INSERTED
+        await writer.execute(text("INSERT INTO commit_probe VALUES (1), (1)"))
+        with pytest.raises(IntegrityError) as error:
+            await writer.commit()
+        assert getattr(error.value.orig, "sqlstate", None) == "23505"
+        await writer.rollback()
+
+        assert await fleet.rows() == []
+        # The same session must accept the original ID in a fresh transaction.
+        async with writer.begin():
+            retry = await build_ingestion_handler(writer).handle(command(fleet.sample))
+            assert retry == StorageOutcome.INSERTED
+
+    assert await fleet.rows() == [asdict(fleet.sample)]
+
+
+async def test_ingestion_shares_caller_session_and_rollback(fleet: Fleet) -> None:
+    sample = fleet.sample
+    async with fleet.sessions() as writer:
+        handler = build_ingestion_handler(writer)
+        assert await handler.handle(command(sample)) == StorageOutcome.INSERTED
+        assert (
+            await writer.scalar(select(samples.c.id).where(samples.c.id == sample.id)) == sample.id
+        )
+        await writer.rollback()
+    assert await fleet.rows() == []
+    # Recreate the fixture Equipment in a transaction invisible to another connection.
+    target = equipment_table.c.id == sample.equipment_id
+    async with fleet.sessions.begin() as writer:
+        row = (
+            (await writer.execute(delete(equipment_table).where(target).returning(equipment_table)))
+            .mappings()
+            .one()
+        )
+    async with fleet.sessions.begin() as writer:
+        await writer.execute(insert(equipment_table).values(**dict(row)))
+        assert (
+            await build_ingestion_handler(writer).handle(command(sample)) == StorageOutcome.INSERTED
+        )
+        async with fleet.sessions() as reader:
+            assert await reader.scalar(select(equipment_table.c.id).where(target)) is None
+        assert await fleet.rows() == []
+    async with fleet.sessions() as reader:
+        assert (
+            await reader.scalar(select(equipment_table.c.id).where(target)) == sample.equipment_id
+        )
+    assert await fleet.rows() == [asdict(sample)]
+
+
+async def test_ingestion_after_retirement_has_no_cutoff(fleet: Fleet) -> None:
+    retired = fleet.sample.observed_at + timedelta(days=1)
+    async with fleet.sessions.begin() as writer:
+        aircraft = await writer.scalar(
+            select(equipment_table.c.aircraft_id).where(
+                equipment_table.c.id == fleet.sample.equipment_id
+            )
+        )
+        await writer.execute(
+            update(aircraft_table)
+            .where(aircraft_table.c.id == aircraft)
+            .values(status="retired", retired_at=retired)
+        )
+    readings = [
+        replace(fleet.sample, id=uuid4(), observed_at=retired + timedelta(microseconds=i))
+        for i in (-1, 0, 1)
+    ]
+    async with fleet.sessions.begin() as writer:
+        handler = build_ingestion_handler(writer)
+        for reading in readings:
+            assert await handler.handle(command(reading)) == StorageOutcome.INSERTED
+    async with fleet.sessions.begin() as writer:
+        assert (
+            await build_ingestion_handler(writer).handle(command(readings[-1]))
+            == StorageOutcome.REPLAYED
+        )
+        assert (
+            await writer.scalar(
+                select(aircraft_table.c.status).where(aircraft_table.c.id == aircraft)
+            )
+            == "retired"
+        )
+    assert {row["observed_at"] for row in await fleet.rows()} == {r.observed_at for r in readings}
+
+
+async def test_deletion_commits_between_lookup_and_insert(fleet: Fleet) -> None:
+    sample = fleet.sample
+    async with asyncio.timeout(10), fleet.sessions() as writer:
+        lookup = SqlAlchemyEquipmentRepository(writer)
+
+        class DeleteAfterLookup:
+            async def exists(self, equipment_id: UUID) -> bool:
+                assert await lookup.exists(equipment_id)
+                async with fleet.sessions.begin() as other:
+                    await other.execute(
+                        delete(equipment_table).where(equipment_table.c.id == equipment_id)
+                    )
+                return True
+
+        handler = IngestTelemetryHandler(
+            DeleteAfterLookup(), IngestionStorage(SqlAlchemyTelemetrySampleRepository(writer))
+        )
+        with pytest.raises(EquipmentReferenceUnavailable) as failure:
+            async with writer.begin():
+                await handler.handle(command(sample))
+        assert not writer.in_transaction()
+        assert await writer.scalar(select(1)) == 1
+    assert str(failure.value) == "Equipment reference lost during ingestion"
+    assert await fleet.rows() == []
+
+
+async def test_ingestion_commit_blocks_competing_delete(fleet: Fleet) -> None:
+    sample = fleet.sample
+    async with asyncio.timeout(10), fleet.sessions() as writer, fleet.sessions() as other:
+        assert (
+            await build_ingestion_handler(writer).handle(command(sample)) == StorageOutcome.INSERTED
+        )
+        pid = await other.scalar(text("SELECT pg_backend_pid()"))
+        task = asyncio.create_task(
+            other.execute(
+                delete(equipment_table).where(equipment_table.c.id == sample.equipment_id)
+            )
+        )
+        try:
+            blocked = text("SELECT pg_backend_pid() = ANY(pg_blocking_pids(:pid))")
+            while not await writer.scalar(blocked, {"pid": pid}):
+                assert not task.done()
+            await writer.commit()
+            with pytest.raises(IntegrityError) as failure:
+                await task
+            assert getattr(failure.value.orig, "sqlstate", None) == "23001"
+            await other.rollback()
+        finally:
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+    async with fleet.sessions() as reader:
+        assert await SqlAlchemyEquipmentRepository(reader).exists(sample.equipment_id)
+    assert await fleet.rows() == [asdict(sample)]

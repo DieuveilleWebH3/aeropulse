@@ -77,6 +77,26 @@ and telemetry persistence.
 
 Keep transport concerns out of the domain/application contract.
 
+### S2-003A — Improve Independent Agent Review Workflow
+
+Schedule after S2-003 and before S2-004. As a maintainer, I want read-only reviewers
+to inspect the entire change even when earlier implementation files are committed
+and only follow-up tests remain staged.
+
+Acceptance criteria for this workflow ticket
+
+- Export the merge-base-to-index diff, a changed-file list and base revision using
+  the intended PR target. Include committed and staged changes. Flag unstaged and
+  untracked work separately and warn when the base is unavailable or stale.
+- Verify export scope in a mixed committed-and-staged example, a staged-only example,
+  and a clean committed branch. Treat empty or inaccessible evidence as incomplete.
+- Keep temporary artifacts private, ignored and easy to remove. Inspect them for
+  sensitive content before handoff. Preserve reviewer read/search restrictions.
+- Document PowerShell and Bash commands, handoff and cleanup. Update the orchestrator
+  to record the actual files and reviewers involved and request manual review on gaps.
+- Verify the fallback with the Security & Quality Reviewer before S2-004.
+  No new agent, production behavior or broader execution permission is required.
+
 ### S2-004 — Telemetry HTTP Ingestion API
 
 Expose the minimal single-sample ingestion endpoint with stable HTTP errors and OpenAPI

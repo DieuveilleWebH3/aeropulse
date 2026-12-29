@@ -42,6 +42,11 @@ class SqlAlchemyEquipmentRepository:
     def __init__(self, session: AsyncSession) -> None:
         self._session = session
 
+    async def exists(self, equipment_id: UUID) -> bool:
+        """Check the reference without loading an aggregate or filtering by Aircraft status."""
+        query = select(equipment_table.c.id).where(equipment_table.c.id == equipment_id)
+        return await self._session.scalar(query) is not None
+
     async def exists_by_identity(
         self,
         part_number: EquipmentPartNumber,
