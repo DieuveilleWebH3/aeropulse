@@ -13,20 +13,21 @@ from aeropulse.fleet.presentation.errors import register_fleet_exception_handler
 from aeropulse.fleet.presentation.routes import router as fleet_router
 from aeropulse.platform.resources import create_runtime_resources
 from aeropulse.settings import Settings, load_settings
+from aeropulse.telemetry.presentation.routes import router as telemetry_router
 
-API_SUMMARY = "Aircraft predictive maintenance and fleet health engineering platform"
+API_SUMMARY = "Aircraft predictive maintenance, fleet health and telemetry ingestion platform"
 API_DESCRIPTION = """
 AeroPulse is a production-oriented engineering demonstrator for aircraft Fleet and
 Prognostics & Health Management (PHM) capabilities.
 
-Sprint 1 exposes the Fleet foundation:
+The API exposes the Fleet foundation and synchronous Telemetry sample ingestion:
 
 - register, retrieve, list, and retire Aircraft;
 - register, retrieve, and list maintainable Equipment;
 - enforce aircraft lifecycle and physical Equipment identity invariants;
-- expose stable HTTP business-error contracts.
+- ingest immutable telemetry readings with producer UUID idempotency and fixed HTTP errors.
 
-Later sprints will build telemetry ingestion, health scoring, anomaly detection,
+Later sprints will build health scoring, anomaly detection,
 degradation/RUL analysis, maintenance recommendations, auditability, security,
 observability, and cloud deployment on top of this foundation.
 
@@ -43,6 +44,10 @@ OPENAPI_TAGS = [
         "description": (
             "Maintainable Equipment registration and retrieval scoped to Fleet Aircraft."
         ),
+    },
+    {
+        "name": "telemetry",
+        "description": "Synchronous ingestion of immutable, producer-identified telemetry samples.",
     },
 ]
 SWAGGER_UI_PARAMETERS = {
@@ -104,4 +109,26 @@ def create_app(
     register_fleet_exception_handlers(app)
     app.include_router(system_router)
     app.include_router(fleet_router)
+    app.include_router(telemetry_router)
+
+    # FastAPI omits None values when encoding OpenAPI. The telemetry wire contract
+    # requires explicit nulls in its examples, so restore them in this operation only.
+    schema = app.openapi()
+    operation = schema["paths"]["/api/v1/telemetry/samples"]["post"]
+    examples_by_code = {
+        "unsupported_media_type": None,
+        "telemetry_sample_too_large": None,
+        "invalid_telemetry_sample": None,
+        "equipment_not_found": "equipment_id",
+        "equipment_reference_unavailable": "equipment_id",
+        "sample_identity_conflict": "sample_id",
+        "telemetry_ingestion_failed": None,
+    }
+    for response in operation["responses"].values():
+        examples = response.get("content", {}).get("application/json", {}).get("examples", {})
+        for name, field in examples_by_code.items():
+            example = examples.get(name)
+            if example is not None:
+                example["value"]["error"]["field"] = field
+    app.openapi_schema = schema
     return app

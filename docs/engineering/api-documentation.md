@@ -28,10 +28,15 @@ ReDoc provides a more documentation-oriented read-only presentation.
 The application publishes:
 
 - project title and version;
-- a PHM/Fleet platform summary;
+- a Fleet and Telemetry platform summary;
 - a longer architecture/product description;
 - the MIT license identifier;
-- ordered `aircraft` and `equipment` tag descriptions.
+- ordered `aircraft`, `equipment` and `telemetry` tag descriptions.
+
+For `POST /api/v1/telemetry/samples`, use an existing Equipment UUID and a producer
+sample UUID. The body limit is 4,096 UTF-8 bytes. Expect 201 on insertion and 200
+on a matching retry. Reusing the ID with a changed reading returns 409. See the
+[PowerShell and Bash examples](../../README.md#ingest-one-telemetry-sample).
 
 Operational endpoints remain excluded from OpenAPI:
 
@@ -93,5 +98,5 @@ Integration tests verify:
 - `/redoc` is available;
 - `/openapi.json` is available;
 - OpenAPI metadata contains the expected project summary/license;
-- Fleet tags appear in the intended order;
+- Fleet and Telemetry tags appear in the intended order;
 - `/health` and `/ready` remain excluded from the schema.
