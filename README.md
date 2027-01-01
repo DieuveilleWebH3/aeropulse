@@ -2,7 +2,7 @@
 
 **Predictive Maintenance & Fleet Health Monitoring Platform**
 
-AeroPulse is a production-oriented aircraft Prognostics and Health Management (PHM) engineering demonstrator. It models aircraft and maintainable equipment today and is designed to grow toward telemetry ingestion, fleet-health scoring, anomaly detection, degradation/RUL workflows, human-approved maintenance recommendations, reliable event processing, observability, security, and cloud deployment.
+AeroPulse is a production-oriented aircraft Prognostics and Health Management (PHM) engineering demonstrator. It manages aircraft and equipment and ingests individual telemetry measurements. Planned work includes fleet-health scoring, anomaly detection and maintenance recommendations.
 
 > AeroPulse uses public or synthetic data and does not claim certified airworthiness or maintenance-decision authority.
 
@@ -24,8 +24,9 @@ Fleet provides aircraft registration, retirement, equipment registration and rea
 [immutable sample model](docs/specs/S2-001-telemetry-sample-domain.md).
 The [storage adapter](docs/specs/S2-002-telemetry-persistence.md) deduplicates by producer UUID.
 The [ingestion use case](docs/specs/S2-003-telemetry-ingestion.md) checks Equipment existence
-in the caller's transaction. Aircraft retirement imposes no observation-time cutoff.
-HTTP ingestion is planned for S2-004.
+in the caller's transaction. `POST /api/v1/telemetry/samples` now exposes this use case with
+bounded strict JSON parsing, fixed error contracts and acknowledgements sent only after commit
+and session closure. Aircraft retirement imposes no observation-time cutoff.
 
 For a source-only snapshot, commit reviewed changes first and run
 `git archive --format=zip --prefix=aeropulse/ --output=../aeropulse-source.zip HEAD`.
@@ -385,6 +386,118 @@ curl -i -X POST   "http://127.0.0.1:8000/api/v1/aircraft/${AIRCRAFT_ID}/equipmen
 curl -i   "http://127.0.0.1:8000/api/v1/aircraft/${AIRCRAFT_ID}/equipment?limit=50&offset=0"
 ```
 
+### Ingest one telemetry sample
+
+Create an Aircraft and Equipment first, or use an Equipment ID returned by the existing Fleet API.
+The scripts below capture an actual Equipment UUID from a successful registration response. Each
+script creates one producer `sample_id` and reuses it for a matching retry. A real producer must
+persist that ID alongside the measurement so it survives process restarts and lost acknowledgements;
+generate a new ID only for a genuinely new measurement.
+
+The request body must be `application/json`, no more than 4,096 bytes, and a single strict JSON
+object. The service returns `201` with `outcome: inserted` after the first commit and `200` with
+`outcome: replayed` after a matching retry.
+
+This demonstrator endpoint does not authenticate producers and reveals whether an Equipment
+reference exists. Keep it in trusted environments; public exposure requires a separate security
+decision.
+
+#### Windows PowerShell
+
+```powershell
+$baseUri = "http://127.0.0.1:8000"
+$suffix = [guid]::NewGuid().ToString("N").Substring(0, 8).ToUpperInvariant()
+$aircraftBody = @{ registration = "S2-$suffix" } | ConvertTo-Json
+$aircraft = Invoke-RestMethod `
+    -Uri "$baseUri/api/v1/aircraft" `
+    -Method Post `
+    -ContentType "application/json" `
+    -Body $aircraftBody
+
+$equipmentBody = @{
+    equipment_type = "engine-control"
+    part_number = "PN-S2-$suffix"
+    serial_number = "SN-S2-$suffix"
+} | ConvertTo-Json
+$equipment = Invoke-RestMethod `
+    -Uri "$baseUri/api/v1/aircraft/$($aircraft.id)/equipment" `
+    -Method Post `
+    -ContentType "application/json" `
+    -Body $equipmentBody
+$equipmentId = $equipment.id
+
+# Create this once for the measurement and persist it with the producer record.
+$sampleId = [guid]::NewGuid().ToString()
+$sampleBody = @{
+    sample_id = $sampleId
+    equipment_id = $equipmentId
+    metric = " Oil_Temperature "
+    value = 82.5
+    unit = " °C "
+    observed_at = "2027-01-01T10:00:00.123456Z"
+} | ConvertTo-Json -Compress
+
+$first = Invoke-WebRequest -UseBasicParsing `
+    -Uri "$baseUri/api/v1/telemetry/samples" `
+    -Method Post `
+    -ContentType "application/json" `
+    -Body ([System.Text.Encoding]::UTF8.GetBytes($sampleBody))
+$first.StatusCode
+$first.Content
+
+# Retry the same measurement with the same IDs and canonical-equivalent values.
+$retryBody = @{
+    sample_id = $sampleId
+    equipment_id = $equipmentId
+    metric = "oil_temperature"
+    value = 82.5
+    unit = "°C"
+    observed_at = "2027-01-01T11:00:00.123456+01:00"
+} | ConvertTo-Json -Compress
+$retry = Invoke-WebRequest -UseBasicParsing `
+    -Uri "$baseUri/api/v1/telemetry/samples" `
+    -Method Post `
+    -ContentType "application/json" `
+    -Body ([System.Text.Encoding]::UTF8.GetBytes($retryBody))
+$retry.StatusCode
+$retry.Content
+```
+
+#### Bash
+
+```bash
+set -euo pipefail
+BASE_URI="http://127.0.0.1:8000"
+SUFFIX="$(uv run --locked python -c 'import uuid; print(uuid.uuid4().hex[:8].upper())')"
+
+AIRCRAFT_JSON="$(
+  curl --fail-with-body -sS -X POST "${BASE_URI}/api/v1/aircraft" \
+    -H "Content-Type: application/json" \
+    --data-binary "{\"registration\":\"S2-${SUFFIX}\"}"
+)"
+AIRCRAFT_ID="$(uv run --locked python -c 'import json,sys; print(json.load(sys.stdin)["id"])' <<<"$AIRCRAFT_JSON")"
+
+EQUIPMENT_JSON="$(
+  curl --fail-with-body -sS -X POST "${BASE_URI}/api/v1/aircraft/${AIRCRAFT_ID}/equipment" \
+    -H "Content-Type: application/json" \
+    --data-binary "{\"equipment_type\":\"engine-control\",\"part_number\":\"PN-S2-${SUFFIX}\",\"serial_number\":\"SN-S2-${SUFFIX}\"}"
+)"
+EQUIPMENT_ID="$(uv run --locked python -c 'import json,sys; print(json.load(sys.stdin)["id"])' <<<"$EQUIPMENT_JSON")"
+
+# Create this once for the measurement and persist it with the producer record.
+SAMPLE_ID="$(uv run --locked python -c 'import uuid; print(uuid.uuid4())')"
+FIRST_BODY="{\"sample_id\":\"${SAMPLE_ID}\",\"equipment_id\":\"${EQUIPMENT_ID}\",\"metric\":\" Oil_Temperature \",\"value\":82.5,\"unit\":\" °C \",\"observed_at\":\"2027-01-01T10:00:00.123456Z\"}"
+curl -i -X POST "${BASE_URI}/api/v1/telemetry/samples" \
+  -H "Content-Type: application/json" \
+  --data-binary "$FIRST_BODY"
+
+# Retry the same measurement with the same IDs and canonical-equivalent values.
+RETRY_BODY="{\"sample_id\":\"${SAMPLE_ID}\",\"equipment_id\":\"${EQUIPMENT_ID}\",\"metric\":\"oil_temperature\",\"value\":82.5,\"unit\":\"°C\",\"observed_at\":\"2027-01-01T11:00:00.123456+01:00\"}"
+curl -i -X POST "${BASE_URI}/api/v1/telemetry/samples" \
+  -H "Content-Type: application/json" \
+  --data-binary "$RETRY_BODY"
+```
+
 ### Interactive API documentation
 
 With the API running locally, AeroPulse exposes built-in OpenAPI documentation:
@@ -395,10 +508,8 @@ ReDoc        http://127.0.0.1:8000/redoc
 OpenAPI JSON http://127.0.0.1:8000/openapi.json
 ```
 
-Swagger UI is the primary interactive interface for exploring and executing the current Aircraft
-and Equipment APIs. A dedicated visual dashboard is intentionally deferred until later PHM sprints
-introduce telemetry, health scores, anomaly timelines, degradation/RUL views, and maintenance
-recommendations.
+Use Swagger UI to explore Aircraft, Equipment and Telemetry operations. A dashboard for
+health scores, anomaly timelines and maintenance recommendations remains future work.
 
 See [API documentation experience](docs/engineering/api-documentation.md).
 

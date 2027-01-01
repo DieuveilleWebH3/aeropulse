@@ -182,7 +182,7 @@ def test_openapi_metadata_describes_aeropulse_and_orders_fleet_tags(
 
     assert schema["info"]["title"] == "AeroPulse Test"
     assert schema["info"]["summary"] == (
-        "Aircraft predictive maintenance and fleet health engineering platform"
+        "Aircraft predictive maintenance, fleet health and telemetry ingestion platform"
     )
     assert schema["info"]["license"] == {
         "name": "MIT",
@@ -191,5 +191,6 @@ def test_openapi_metadata_describes_aeropulse_and_orders_fleet_tags(
     assert [tag["name"] for tag in schema["tags"]] == [
         "aircraft",
         "equipment",
+        "telemetry",
     ]
     assert "certified" in schema["info"]["description"].lower()
