@@ -53,6 +53,12 @@ List commands/checks that were **actually executed** and their results.
 - [ ] Documentation updated where contracts/behavior changed
 - [ ] No secrets or sensitive values committed
 
+## Independent review
+
+See `docs/engineering/independent-review.md`. Record target, base, HEAD,
+index tree, actual reviewers, paths covered, exclusions and unresolved findings when used.
+Keep private exports out of the PR.
+
 ## Follow-ups / Known Limitations
 
 None, or list explicitly.
